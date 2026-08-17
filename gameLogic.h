@@ -93,9 +93,6 @@ enum CellType {
 // BOARD MANAGEMENT
 // ============================================================================
 
-/**
- * @brief Manages the game board state and cell operations.
- */
 class Board {
 private:
     vector<vector<int>> grid;
@@ -145,9 +142,6 @@ public:
 // SNAKE MANAGEMENT
 // ============================================================================
 
-/**
- * @brief Manages a snake entity including movement, growth, and collision.
- */
 class Snake {
 private:
     deque<pair<int, int>> body;
@@ -403,12 +397,11 @@ public:
     }
 
     /**
-     * @brief Initializes the game with single source of truth for snake count.
-     * @param numSnakes Single source of truth for the number of snakes in the game
+     * @brief Initializes multiplayer game (2 snakes).
      */
     void initializeBoard(int rows, int cols, int startingLength, 
                         int pointsPerFood, Direction initialDirection,
-                        int numSnakes = 1) {
+                        int numSnakes = 2) {
         this->pointsPerFood = pointsPerFood;
         gameOver = false;
         losingPlayer = -1;
@@ -425,9 +418,17 @@ public:
         }
         scores.assign(numSnakes, 0);
         
+        // Player 1 (Arrow keys) starting position & direction
         directionControllers[0]->initialize(initialDirection);
-        pair<int, int> startPos = {rows / 2, cols / 2};
-        snakes[0].initialize(startPos, startingLength, initialDirection, board, SNAKE1);
+        pair<int, int> startPos1 = {rows / 3, cols / 2};
+        snakes[0].initialize(startPos1, startingLength, initialDirection, board, SNAKE1);
+
+        // Player 2 (WASD keys) starting position & direction
+        if (numSnakes >= 2) {
+            directionControllers[1]->initialize(initialDirection);
+            pair<int, int> startPos2 = {(2 * rows) / 3, cols / 2};
+            snakes[1].initialize(startPos2, startingLength, initialDirection, board, SNAKE2);
+        }
         
         foodManager.placeRandom(board);
         statePublisher.publish(board, snakes, scores, foodManager, gameOver, losingPlayer);
@@ -448,6 +449,7 @@ public:
             directionControllers[i]->processInput();
             pair<int, int> newHead = directionControllers[i]->getNextPosition(snakes[i].getHead());
             
+            // Check wall and out-of-bounds collision
             if (CollisionDetector::isOutOfBounds(newHead, board) || 
                 CollisionDetector::isWall(newHead, board) ||
                 snakes[i].checkSelfCollision(newHead)) {
@@ -457,12 +459,24 @@ public:
                 return false;
             }
 
+            // Check inter-snake body collision
+            for (size_t j = 0; j < snakes.size(); j++) {
+                if (i != j && snakes[j].checkBodyCollision(newHead)) {
+                    gameOver = true;
+                    losingPlayer = static_cast<int>(i);
+                    statePublisher.publish(board, snakes, scores, foodManager, gameOver, losingPlayer);
+                    return false;
+                }
+            }
+
+            // Handle food collision
             if (CollisionDetector::isFood(newHead, foodManager)) {
                 snakes[i].grow();
                 scores[i] += pointsPerFood;
                 foodManager.remove(board);
             }
 
+            // Move snake
             snakes[i].move(newHead, board);
         }
 
