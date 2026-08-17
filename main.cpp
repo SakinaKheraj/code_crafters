@@ -1,7 +1,5 @@
 #include "gameLogic.h"
 #include <iostream>
-#include <thread>
-#include <chrono>
 #include <sstream>
 #include <iomanip>
 #include <fstream>
@@ -185,7 +183,7 @@ public:
 #else
         cout << "\033[H\033[J";
         cout.flush();
-        this_thread::sleep_for(chrono::milliseconds(10));
+        sleep_ms(10);
 #endif
     }
     
@@ -327,17 +325,13 @@ public:
         if (showInstructions) {
             buffer << "  +===================================+\n";
             buffer << "  |  CONTROLS:                        |\n";
-            buffer << "  |                                   |\n";
-            buffer << "  |  W or UP Arrow    - Move UP       |\n";
-            buffer << "  |  S or DOWN Arrow  - Move DOWN     |\n";
-            buffer << "  |  A or LEFT Arrow  - Move LEFT     |\n";
-            buffer << "  |  D or RIGHT Arrow - Move RIGHT    |\n";
-            buffer << "  |  Q                - Quit Game     |\n";
+            buffer << "  |  P1: Arrow Keys | P2: WASD        |\n";
+            buffer << "  |  Q              - Quit Game       |\n";
             buffer << "  |                                   |\n";
             buffer << "  |  Press ENTER to start...          |\n";
             buffer << "  +===================================+\n";
         } else {
-            buffer << "  Controls: Arrow Keys or WASD  |  Q: Quit\n";
+            buffer << "  P1: Arrows | P2: WASD | Q: Quit\n";
         }
         
         terminal.clearScreen();
@@ -345,11 +339,13 @@ public:
         cout << buffer.str();
         cout.flush();
         
-        // Output the score after the static board
+        // Output score
         terminal.setCursorPosition(4, 0);
         ostringstream scoreBuffer;
-        scoreBuffer << "  Score: " << setw(4) << state->score 
-                    << "  |  Length: " << setw(3) << state->snakeLength 
+        int p1Score = (state->players.size() > 0) ? state->players[0].score : 0;
+        int p2Score = (state->players.size() > 1) ? state->players[1].score : 0;
+        scoreBuffer << "  P1 Score: " << setw(4) << p1Score 
+                    << "  |  P2 Score: " << setw(4) << p2Score 
                     << "  |  High Score: " << setw(4) << highScoreManager.getHighScore();
         scoreBuffer << "  ";
         
@@ -362,8 +358,10 @@ public:
         
         // Build score line
         ostringstream scoreBuffer;
-        scoreBuffer << "  Score: " << setw(4) << state->score 
-                    << "  |  Length: " << setw(3) << state->snakeLength 
+        int p1Score = (state->players.size() > 0) ? state->players[0].score : 0;
+        int p2Score = (state->players.size() > 1) ? state->players[1].score : 0;
+        scoreBuffer << "  P1 Score: " << setw(4) << p1Score 
+                    << "  |  P2 Score: " << setw(4) << p2Score 
                     << "  |  High Score: " << setw(4) << highScoreManager.getHighScore();
         scoreBuffer << "  ";
         
@@ -381,25 +379,39 @@ public:
                 int cellType = state->board[r][c];
                 
                 switch(cellType) {
-                    case 0: // EMPTY
+                    case EMPTY:
                         rowBuffer << config.emptyChar;
                         break;
-                    case 1: // SNAKE
-                        if (r == state->snake.front().first && 
-                            c == state->snake.front().second) {
-                            rowBuffer << config.snakeHeadChar;
-                        } else {
-                            rowBuffer << config.snakeBodyChar;
-                        }
-                        break;
-                    case 2: // FOOD
+                    case FOOD:
                         rowBuffer << config.foodChar;
                         break;
-                    case 3: // WALL
+                    case WALL:
                         rowBuffer << config.wallChar;
                         break;
-                    default:
-                        rowBuffer << config.emptyChar;
+                    default: {
+                        char symbol = config.emptyChar;
+                        bool found = false;
+                        for (size_t p = 0; p < state->players.size(); p++) {
+                            const auto& s = state->players[p].snake;
+                            if (!s.empty()) {
+                                if (r == s.front().first && c == s.front().second) {
+                                    symbol = (p == 0) ? config.snakeHeadChar : 'X';
+                                    found = true;
+                                    break;
+                                }
+                                for (size_t b = 1; b < s.size(); b++) {
+                                    if (r == s[b].first && c == s[b].second) {
+                                        symbol = (p == 0) ? config.snakeBodyChar : 'x';
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                                if (found) break;
+                            }
+                        }
+                        if (!found) symbol = config.snakeBodyChar;
+                        rowBuffer << symbol;
+                    }
                 }
             }
             
@@ -411,15 +423,28 @@ public:
     
     void showGameOver(const SnakeGameLogic& game) {
         auto state = game.getGameState();
+        int p1Score = (state->players.size() > 0) ? state->players[0].score : 0;
+        int p2Score = (state->players.size() > 1) ? state->players[1].score : 0;
+        int topScore = max(p1Score, p2Score);
         
         ostringstream buffer;
         buffer << "\n";
         buffer << "  +===============================+\n";
         buffer << "  |         GAME OVER!            |\n";
-        buffer << "  |   Final Score: " << setw(4) << state->score << "          |\n";
-        buffer << "  |   High Score:  " << setw(4) << highScoreManager.getHighScore() << "          |\n";
+        if (state->losingPlayer == 0) {
+            buffer << "  |   Player 1 Crashed!           |\n";
+            buffer << "  |   Player 2 WINS!              |\n";
+        } else if (state->losingPlayer == 1) {
+            buffer << "  |   Player 2 Crashed!           |\n";
+            buffer << "  |   Player 1 WINS!              |\n";
+        } else {
+            buffer << "  |   Tie Game!                   |\n";
+        }
+        buffer << "  |   P1 Score: " << setw(4) << p1Score << "              |\n";
+        buffer << "  |   P2 Score: " << setw(4) << p2Score << "              |\n";
+        buffer << "  |   High Score: " << setw(4) << highScoreManager.getHighScore() << "            |\n";
         
-        if (highScoreManager.isNewHighScore(state->score) && state->score > 0) {
+        if (highScoreManager.isNewHighScore(topScore) && topScore > 0) {
             buffer << "  |                               |\n";
             buffer << "  |   *** NEW HIGH SCORE! ***     |\n";
         }
@@ -466,10 +491,10 @@ public:
         if (key == -32 || key == 0) {
             key = terminal.getch();
             switch(key) {
-                case 72: game.setDirection(SnakeGameLogic::getDirectionUp()); break;
-                case 80: game.setDirection(SnakeGameLogic::getDirectionDown()); break;
-                case 75: game.setDirection(SnakeGameLogic::getDirectionLeft()); break;
-                case 77: game.setDirection(SnakeGameLogic::getDirectionRight()); break;
+                case 72: game.setDirection(SnakeGameLogic::getDirectionUp(), 0); break;
+                case 80: game.setDirection(SnakeGameLogic::getDirectionDown(), 0); break;
+                case 75: game.setDirection(SnakeGameLogic::getDirectionLeft(), 0); break;
+                case 77: game.setDirection(SnakeGameLogic::getDirectionRight(), 0); break;
             }
             return 0;
         }
@@ -488,10 +513,10 @@ public:
             
             if (bufferPos >= 3 && buffer[0] == 27 && buffer[1] == '[') {
                 switch(buffer[2]) {
-                    case 'A': game.setDirection(SnakeGameLogic::getDirectionUp()); break;
-                    case 'B': game.setDirection(SnakeGameLogic::getDirectionDown()); break;
-                    case 'C': game.setDirection(SnakeGameLogic::getDirectionRight()); break;
-                    case 'D': game.setDirection(SnakeGameLogic::getDirectionLeft()); break;
+                    case 'A': game.setDirection(SnakeGameLogic::getDirectionUp(), 0); break;
+                    case 'B': game.setDirection(SnakeGameLogic::getDirectionDown(), 0); break;
+                    case 'C': game.setDirection(SnakeGameLogic::getDirectionRight(), 0); break;
+                    case 'D': game.setDirection(SnakeGameLogic::getDirectionLeft(), 0); break;
                 }
             }
             
@@ -503,16 +528,16 @@ public:
         
         switch(key) {
             case 'w': case 'W':
-                game.setDirection(SnakeGameLogic::getDirectionUp());
+                game.setDirection(SnakeGameLogic::getDirectionUp(), 1);
                 return 0;
             case 's': case 'S':
-                game.setDirection(SnakeGameLogic::getDirectionDown());
+                game.setDirection(SnakeGameLogic::getDirectionDown(), 1);
                 return 0;
             case 'a': case 'A':
-                game.setDirection(SnakeGameLogic::getDirectionLeft());
+                game.setDirection(SnakeGameLogic::getDirectionLeft(), 1);
                 return 0;
             case 'd': case 'D':
-                game.setDirection(SnakeGameLogic::getDirectionRight());
+                game.setDirection(SnakeGameLogic::getDirectionRight(), 1);
                 return 0;
             case 'q': case 'Q':
                 return 'Q';
@@ -561,7 +586,8 @@ public:
             config.cols,
             config.startingLength,
             config.pointsPerFood,
-            SnakeGameLogic::getDirectionRight()
+            SnakeGameLogic::getDirectionRight(),
+            2 // 2 players for multiplayer
         );
     }
     
@@ -582,12 +608,12 @@ public:
                     return false;
                 }
             }
-            this_thread::sleep_for(chrono::milliseconds(50));
+            sleep_ms(50);
         }
         
         input.clearBuffer();
         renderer.drawFullScreen(game, false);
-        this_thread::sleep_for(chrono::milliseconds(50));
+        sleep_ms(50);
         
         // Game loop
         auto lastUpdate = chrono::steady_clock::now();
@@ -607,20 +633,29 @@ public:
                 
                 // Check for score changes and notify
                 auto state = game.getGameState();
-                if (state->score != lastScore) {
-                    eventManager.notify(GameEvent(EventType::SCORE_CHANGED, state->score));
-                    lastScore = state->score;
+                int maxScore = 0;
+                for (const auto& p : state->players) {
+                    if (p.score > maxScore) maxScore = p.score;
+                }
+                if (maxScore != lastScore) {
+                    eventManager.notify(GameEvent(EventType::SCORE_CHANGED, maxScore));
+                    lastScore = maxScore;
                 }
                 
                 renderer.updateGameBoard(game);
                 lastUpdate = now;
             }
             
-            this_thread::sleep_for(chrono::milliseconds(10));
+            sleep_ms(10);
         }
         
         // Game over
-        highScoreManager.checkAndSaveHighScore(game.getGameState()->score);
+        auto state = game.getGameState();
+        int maxScore = 0;
+        for (const auto& p : state->players) {
+            if (p.score > maxScore) maxScore = p.score;
+        }
+        highScoreManager.checkAndSaveHighScore(maxScore);
         renderer.showGameOver(game);
         
         // Wait for user input
@@ -633,7 +668,7 @@ public:
                     return false;
                 }
             }
-            this_thread::sleep_for(chrono::milliseconds(50));
+            sleep_ms(50);
         }
     }
 };
